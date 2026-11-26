@@ -70,11 +70,16 @@ test('real IoT: SQL history, knowledge retrieval, clarification and refresh reco
     .first();
   await expect(sqlChip).toBeVisible();
   await sqlChip.click();
-  await expect(page.getByLabel('历史数据查询结果')).toBeVisible();
+  // Answers are rendered as Markdown and may contain their own tables, so
+  // assertions stay inside the tool's result panel.
+  const sqlResult = page.getByLabel('历史数据查询结果');
+  await expect(sqlResult).toBeVisible();
   await expect(
-    page.getByRole('columnheader', { name: '有效样本数' }),
+    sqlResult.getByRole('columnheader', { name: '有效样本数' }),
   ).toBeVisible();
-  await expect(page.getByRole('cell', { name: /ESP32/ }).first()).toBeVisible();
+  await expect(
+    sqlResult.getByRole('cell', { name: /ESP32/ }).first(),
+  ).toBeVisible();
   const recovered = page.waitForResponse(
     (r) => /\/messages\?/.test(r.url()) && r.status() === 200,
   );
@@ -100,10 +105,14 @@ test('real IoT: SQL history, knowledge retrieval, clarification and refresh reco
     .last();
   await expect(retrieval).toBeVisible({ timeout: 240_000 });
   await retrieval.click();
-  await expect(page.getByLabel('检索服务状态')).toHaveText(
+  // The chip's wrapper holds both the button and its expanded output.
+  const retrievalPanel = retrieval.locator('xpath=..');
+  await expect(retrievalPanel.getByLabel('检索服务状态')).toHaveText(
     /向量检索：API.*重排：API/,
   );
-  await expect(page.getByText('引用来源', { exact: true })).toBeVisible();
+  await expect(
+    retrievalPanel.getByText('引用来源', { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole('button', { name: '发送消息', exact: true }),
   ).toBeVisible({ timeout: 120_000 });

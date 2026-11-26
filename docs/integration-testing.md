@@ -57,6 +57,29 @@ Remove-Item Env:E2E_IOT_ACTIONS_LIVE
 
 测试使用真实 MQTT Broker 和服务的完整观察窗口，通过只读查询控制库核对结果；不伪造回执或验证状态，也不提前推进验证时间。测试结束停止自己启动的设备、删除其代理和 flash 镜像，保留联调对话、诊断和命令记录。截图、工具输出、命令证据和设备串口日志保存在 Playwright 输出目录中。
 
+## 2026-11-26 验证结果（Docker Desktop 重装后）
+
+Docker Desktop 由 4.92.0（管理员安装）卸载后重装为 4.100.1（按用户安装）。卸载程序删除了 `%APPDATA%\Docker\settings-store.json`，其中记录的数据盘位置 `D:\DockerDesktopWSL` 随之丢失；新版本在默认位置新建了空数据盘，镜像、容器和数据卷因此看似全部消失。原数据盘 `D:\DockerDesktopWSL\disk\docker_data.vhdx` 并未删除。先备份该文件，再在 `settings-store.json` 中把 `CustomWslDistroDir` 设回 `D:\DockerDesktopWSL` 并重启，原有镜像、数据卷和 16 个容器全部恢复，无需重建镜像或重新导入知识库。
+
+| 检查 | 结果 |
+| --- | --- |
+| 服务就绪 | backend、iot-mcp、retrieval-models（CUDA、离线缓存）、Qdrant、Toxiproxy、OTA 与同源代理 `/api/backend/ready` 均为 HTTP 200 |
+| 运行中容器与 compose 配置 | `docker compose --dry-run ... up -d --remove-orphans` 显示无需重建 |
+| Compose 机群 9 台 | 同时启动，各启动一次，无误报看门狗；esp32-08 按设计进入看门狗演练 |
+| MCP 注册 | `bootstrap_local_mcp.py` 连接成功，19 个工具，按策略启用 17 个 |
+| 真实历史查询、知识检索、澄清及刷新恢复 | 1 通过 |
+| 真实知识文档上传、替换、删除 | 1 通过，API、Qwen、hash 三套索引同步 |
+| 六种修复动作浏览器端到端测试 | 5 通过、1 跳过（`reconnect_wifi`）；其中 3 项首轮因主机时钟偏差判为 `inconclusive`，校时后重跑通过，见下文 |
+| MCP 测试 | 308 通过 |
+| 后端测试（一次性容器） | 163 通过、1 跳过 |
+| 前端单元测试、类型检查、lint | 60 通过；类型检查与 lint 通过 |
+
+回答改为 Markdown 渲染（d6d22fd）后，模型回答中的表格同样带“有效样本数”表头，`iot-live.spec.ts` 的表头断言匹配到两个元素而失败。断言现已限定在工具结果面板内，“引用来源”断言也限定在 `search_knowledge` 卡片内。
+
+`reconnect_mqtt`、`calibrate_sensor`、`set_reporting_interval` 三项均收到设备回执 `applied`，但观察窗口内没有记录到任何状态证据。原因是主机时钟比标准时间慢 5.5 秒（Windows Time 服务未运行，对 `ntp.aliyun.com` 实测 +5.518 s），Docker 虚拟机沿用主机时钟，而 QEMU 固件通过 SNTP 对时，设备时间戳因此超前平台 5.5 秒。`iot_control` 丢弃超前 5 秒以上的状态样本，三项验证均判为 `inconclusive`。重启和升级两项通过，是因为设备重启后 SNTP 尚未对时，首条状态不带时间戳，平台按接收时间记录。
+
+校时后（Windows Time 服务已运行并设为自动启动），主机和 iot-mcp 容器对 `ntp.aliyun.com` 的偏差均在 0.011 秒以内，设备上报的时间戳比 Broker 接收时间早约 35 毫秒。三项重跑全部通过，用时 6.0 分钟，验证结果均为 `succeeded`：`reconnect_mqtt`（`CMD_20261126_B00784C7`）、`calibrate_sensor`（`CMD_20261126_61C76537`）、`set_reporting_interval`（`CMD_20261126_DD2788DE`），设备回执时间比平台记录早 0.10～0.15 秒。平台丢弃超前样本的 5 秒容差保持不变。两轮的临时设备在测试后已从设备表和 Broker 的 retained 消息中清除，诊断与命令记录保留。
+
 ## 2026-11-12 验证结果（QEMU 真实固件）
 
 设备端换成 QEMU 中运行的 xiaoyi-node 固件（ESP-IDF v5.5.4）后重新联调。
