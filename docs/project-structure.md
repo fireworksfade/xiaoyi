@@ -10,6 +10,7 @@
 | `packages/esp32-node` | ESP-IDF 设备固件、QEMU 机群镜像、Wokwi 工程 | `main/main.c`，`qemu/Dockerfile`，`wokwi.toml` |
 | `packages/retrieval` | 共用 embedding 与 Qdrant HTTP 客户端 | `xiaoyi_retrieval/` |
 | `deploy` | MQTT Broker 配置 | `mosquitto.conf` |
+| `scripts` | Windows 上启停后端与前端的开发面板 | `dev-panel.ps1`（用法见 README「Windows 开发面板」） |
 | `docs` | 当前设计与操作说明 | 本文、设备协议、架构简化说明、memory 规格 |
 
 ## 数据与配置

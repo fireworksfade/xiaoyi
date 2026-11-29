@@ -91,7 +91,21 @@ MCP 服务连接成功后，前端“设置 → MCP 服务”中可查看服务�
 - 绑定在 `127.0.0.1` 的端口经 WSL 的 localhost 转发提供给 Windows，浏览器、前端和脚本仍访问上表中的地址。
 - 检索模型档位的 `gpus: all` 由 NVIDIA Container Toolkit 提供。Windows 上装好 NVIDIA 显卡驱动即可，发行版里不要另装驱动。
 - 六种修复动作的浏览器测试在 PATH 中找不到 `docker.exe` 时，自动改用 `wsl --exec docker`。
-- 按需启动：开机时不启动。运行任意 `wsl` 命令（例如 `wsl docker compose ps`）会启动发行版，Docker 和 `restart: unless-stopped` 的容器随之启动，并一直运行；用完执行 `wsl --shutdown` 停止，下次启动时容器自动恢复。WSL 默认在最后一个 `wsl` 会话结束约 15 秒后停止发行版，即使浏览器还在使用这些服务，所以开发机在 `%USERPROFILE%\.wslconfig` 的 `[general]` 段设置了 `instanceIdleTimeout=-1`。
+- 按需启动：开机时不启动。运行任意 `wsl` 命令（例如 `wsl docker compose ps`）会启动发行版，Docker 和 `restart: unless-stopped` 的容器随之启动，并一直运行；用完执行 `wsl --shutdown` 停止，下次启动时容器自动恢复。WSL 默认在最后一个 `wsl` 会话结束约 15 秒后停止发行版，即使浏览器还在使用这些服务，所以开发机在 `%USERPROFILE%\.wslconfig` 的 `[general]` 段设置了 `instanceIdleTimeout=-1`。日常启停也可以用下面的开发面板。
+
+### Windows 开发面板
+
+`scripts/dev-panel.ps1` 是一个启停后端和前端的小窗口。第一次使用时，在仓库根目录运行下面的命令，在桌面创建「Xiaoyi IoT 开发环境」快捷方式，以后双击它打开面板。快捷方式可以改名；再次运行这条命令会重新创建一个原名的快捷方式。
+
+```powershell
+powershell -NoProfile -File scripts\dev-panel.ps1 -CreateShortcut
+```
+
+- 「全部启动」先在最小化的命令行窗口中运行 `npm run dev`，再运行 `docker compose … up -d`，WSL 发行版和 Docker 随之启动。从停止状态启动，约 20 秒后容器全部运行、前端可以访问，约 1 分钟后健康检查全部通过。前端日志在任务栏上的「Xiaoyi 前端」窗口里，关掉这个窗口也会停止前端。
+- 「全部停止」先结束面板启动的前端，再用 `docker compose stop` 让容器正常退出，最后关闭 WSL 发行版，约需 8 秒。用面板停止后，容器不会随下一条 `wsl` 命令自动启动，下次用面板或 `up -d` 启动。
+- 后端和前端也可以分别启停。面板每 5 秒刷新一次状态，列出每个容器的运行时长、健康检查和端口；发行版没有运行时只查询，不会把它启动起来。关闭面板不会停止服务。
+- 面板默认使用 API 主模型 + 本地兜底档位（`compose.yaml` 和 `compose.retrieval-api-fallback.yaml`）。换档位时，创建快捷方式的命令加上 `-ComposeFile "compose.yaml,<覆盖文件>"`，这个参数会写进快捷方式。
+- 不是从面板启动的前端（例如在终端里运行的 `npm run dev`），面板只显示它在运行，要在那个终端里按 Ctrl+C 停止。
 
 ## 配置
 

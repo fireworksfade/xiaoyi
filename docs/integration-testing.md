@@ -61,6 +61,23 @@ Remove-Item Env:E2E_IOT_ACTIONS_LIVE
 
 测试使用真实 MQTT Broker 和服务的完整观察窗口，通过只读查询控制库核对结果；不伪造回执或验证状态，也不提前推进验证时间。测试结束停止自己启动的设备、删除其代理和 flash 镜像，保留联调对话、诊断和命令记录。截图、工具输出、命令证据和设备串口日志保存在 Playwright 输出目录中。
 
+## 2026-11-29 验证结果（开发面板与容器正常停止）
+
+新增 Windows 开发面板 `scripts/dev-panel.ps1`（用法见 README「Windows 开发面板」）。测试面板时发现 `docker compose stop` 总要等满 10 秒：backend 和 iot-mcp 的主进程是没有 `exec` 的 `sh -c`，esp32-ota 的主进程 `python3 -m http.server` 没有处理 SIGTERM。容器的 1 号进程会忽略它没有设置处理函数的信号，Docker 只能等满 10 秒后强制结束这三个容器。现在 backend 的 `CMD` 和 iot-mcp 的 `command` 用 `exec` 启动服务；esp32-ota 加了 `init: true`，由 Docker 的 init 进程当 1 号进程并把 SIGTERM 转给 `http.server`。
+
+迁移到 Docker Engine 后构建缓存是空的，从 Docker Hub 拉取基础镜像只有约 50 KB/s，所以这次没有完整重建 backend 镜像，而是以原镜像为基础只替换 `CMD`。原镜像保留为 `last-work-backend:pre-exec`，可以回退。
+
+| 检查 | 结果 |
+| --- | --- |
+| backend 镜像 | 12 个文件系统层和 `CMD` 以外的配置与原镜像相同，58 个 Python 包版本一致；`CMD` 与 `packages/backend/Dockerfile` 一致 |
+| 容器主进程 | backend 为 uvicorn，主进程环境中有 `DB_AUTO_UPGRADE=false`；iot-mcp 为 `python -m iot_mcp.server`；两者 `/ready` 返回 200。esp32-ota 的 1 号进程是 `docker-init`，`http.server` 是它的子进程，仍列出 6 个固件文件 |
+| 停止 backend 和 iot-mcp | 用时 2.3 秒，退出码 0，日志以 uvicorn 的 `Application shutdown complete` 结束（修复前要等满 10 秒） |
+| 停止 esp32-ota | 用时 0.8 秒，退出码 143，即收到 SIGTERM 后退出（修复前要等满 10 秒） |
+| 面板全部启动 | WSL 已运行、容器全部停止时，点「全部启动」56 秒后 16 个容器在运行、4 项健康检查通过，前端 3000 端口有响应 |
+| 面板全部停止 | 16 个容器 4 秒内全部停止，约 6 秒时 WSL 发行版关闭，7.5 秒时面板显示已停止（修复前 15.6 秒） |
+
+backend 镜像里的 `seed/ops_memories.json` 比仓库中的版本旧。Compose 没有挂载 `seed` 目录，只有在容器里运行 `python -m scripts.seed_ops_memories` 时才会读取这个文件；下次完整重建镜像后两者一致。
+
 ## 2026-11-27 验证结果（迁移到 WSL 中的 Docker Engine）
 
 本机不能再使用 Docker Desktop，但可以使用 Docker Engine。为此新建了 WSL 2 发行版 Ubuntu 24.04（`D:\WSL\Ubuntu-24.04`，启用 systemd），安装 Docker Engine 29.10.1（containerd 镜像存储）、Compose v5.8.0 和 NVIDIA Container Toolkit 1.20.2。旧数据盘 `docker_data.vhdx` 以只读方式挂载，镜像和数据卷直接从中迁移，没有重建镜像，也没有重新导入知识库。迁移完成后卸载了 Docker Desktop。
