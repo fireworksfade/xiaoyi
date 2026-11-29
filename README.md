@@ -23,6 +23,8 @@
 
 需要 Docker Compose 和 Node.js 22.13 或更高版本。基础 Compose **不启动前端**，因此按下面两步分别启动。
 
+在 Windows 上，Docker Engine 运行在 WSL 2 发行版 `Ubuntu-24.04` 中，不需要 Docker Desktop。在 PowerShell 中进入仓库根目录，给下文的 `docker` 命令加上 `wsl` 前缀，例如 `wsl docker compose ps`。详见「[Windows 上的 Docker Engine](#windows-上的-docker-engine)」。
+
 ### 1. 启动后端与 IoT MCP
 
 在仓库根目录运行：
@@ -81,6 +83,16 @@ MCP 服务连接成功后，前端“设置 → MCP 服务”中可查看服务�
 
 设备控制采用持久投递队列和按动作验收的恢复验证；缺少证据返回 `inconclusive`。命令投递状态、设备验收字段及工具 schema 升级步骤见 [IoT 工具可靠性说明](docs/iot-tool-reliability.md)。
 
+### Windows 上的 Docker Engine
+
+开发机的 Docker Engine（docker-ce）、Compose 插件和 NVIDIA Container Toolkit 都装在 WSL 2 发行版 `Ubuntu-24.04` 中，由发行版里的 systemd 启动。镜像和数据卷保存在这个发行版的虚拟磁盘中，不在 Windows 文件系统里。
+
+- 在 PowerShell 中进入仓库根目录，运行 `wsl docker …`，例如 `wsl docker compose ps`。WSL 把当前目录映射为 `/mnt/d/last-work`，Compose 的相对路径和源码挂载照常生效。也可以在 WSL 终端里进入该目录，直接运行本文中的命令。
+- 绑定在 `127.0.0.1` 的端口经 WSL 的 localhost 转发提供给 Windows，浏览器、前端和脚本仍访问上表中的地址。
+- 检索模型档位的 `gpus: all` 由 NVIDIA Container Toolkit 提供。Windows 上装好 NVIDIA 显卡驱动即可，发行版里不要另装驱动。
+- 六种修复动作的浏览器测试在 PATH 中找不到 `docker.exe` 时，自动改用 `wsl --exec docker`。
+- 按需启动：开机时不启动。运行任意 `wsl` 命令（例如 `wsl docker compose ps`）会启动发行版，Docker 和 `restart: unless-stopped` 的容器随之启动，并一直运行；用完执行 `wsl --shutdown` 停止，下次启动时容器自动恢复。WSL 默认在最后一个 `wsl` 会话结束约 15 秒后停止发行版，即使浏览器还在使用这些服务，所以开发机在 `%USERPROFILE%\.wslconfig` 的 `[general]` 段设置了 `instanceIdleTimeout=-1`。
+
 ## 配置
 
 - Embedding / Reranker 的 API 配置统一放在仓库根目录 `.env`，模板见 [`.env.example`](.env.example)，字段与切换步骤见 [API 检索配置](docs/retrieval-api.md)。
@@ -101,9 +113,7 @@ MCP 服务连接成功后，前端“设置 → MCP 服务”中可查看服务�
 | 设备、历史遥测、日志、诊断与知识文档 | `iot-mcp` | `/app/data/iot_diagnosis.db` | `last-work_iot-mcp-data` |
 | 控制命令、审批与执行结果 | `iot-mcp` | `/app/data/iot_control.db` | `last-work_iot-mcp-data` |
 
-这些 SQLite 文件保存在 Docker 数据卷中，不在宿主机仓库目录下。Docker Desktop 可在对应容器的 **Files → app → data** 中查看，或在 **Volumes** 中查看命名卷。`/var/lib/docker/volumes/.../_data` 属于 Docker Desktop 的 Linux 环境，并非 Windows 文件路径。
-
-Docker Desktop 中若仍显示已停止的 `last-work-mysql-1`，它是旧部署遗留容器，当前 Compose 和应用均不使用它；原有 `last-work_mysql-data` 卷不会自动迁入 SQLite。
+这些 SQLite 文件保存在 Docker 数据卷中，不在宿主机仓库目录下。可用 `docker compose exec iot-mcp ls -l /app/data` 查看容器内的文件，用 `docker volume ls` 列出命名卷。卷目录 `/var/lib/docker/volumes/<卷名>/_data` 位于运行 Docker Engine 的 Linux 环境中（Windows 上即 WSL 发行版 `Ubuntu-24.04`），需要 root 权限，不是 Windows 文件路径。
 
 主后端已启用 SQLite WAL 和写入等待超时；IoT 诊断与控制使用各自的 SQLite 连接配置，未显式开启 WAL。当前单机部署可继续使用 SQLite，多实例部署或持续写入竞争需要另行评估数据库方案。
 

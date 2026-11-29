@@ -1,8 +1,9 @@
 import { spawn, execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -10,6 +11,24 @@ const execute = promisify(execFile);
 const root = '/api/backend/api/v1';
 const repoRoot = resolve('../..');
 const toxiproxyApi = process.env.E2E_TOXIPROXY_URL ?? 'http://127.0.0.1:8474';
+
+// Without Docker Desktop the Docker CLI may exist only inside WSL (Docker Engine
+// in a WSL distro). Docker calls then run as `wsl --exec docker ...`, which keeps
+// every argument intact and maps the repository directory to its /mnt path.
+// E2E_DOCKER_WSL=1 or 0 overrides the PATH check.
+const dockerViaWsl =
+  process.env.E2E_DOCKER_WSL === undefined
+    ? process.platform === 'win32' &&
+      !(process.env.PATH ?? '')
+        .split(delimiter)
+        .some((dir) => dir !== '' && existsSync(join(dir, 'docker.exe')))
+    : process.env.E2E_DOCKER_WSL === '1';
+
+function docker(args: string[]): [string, string[]] {
+  return dockerViaWsl
+    ? ['wsl', ['--exec', 'docker', ...args]]
+    : ['docker', args];
+}
 
 // Each case boots its own QEMU ESP32 running the real xiaoyi-node firmware.
 // Faults are real: network faults go through Toxiproxy, runtime faults are
@@ -56,7 +75,7 @@ const cases = [
 ];
 
 function compose(args: string[], timeout = 60_000) {
-  return execute('docker', ['compose', ...args], {
+  return execute(...docker(['compose', ...args]), {
     cwd: repoRoot,
     windowsHide: true,
     timeout,
@@ -110,20 +129,9 @@ db.close()
 `;
 
 async function evidence(kind: 'device' | 'command', identifier: string) {
-  const { stdout } = await execute(
-    'docker',
-    [
-      'compose',
-      'exec',
-      '-T',
-      'iot-mcp',
-      'python',
-      '-c',
-      evidenceCode,
-      kind,
-      identifier,
-    ],
-    { cwd: resolve('../..'), windowsHide: true, timeout: 15_000 },
+  const { stdout } = await compose(
+    ['exec', '-T', 'iot-mcp', 'python', '-c', evidenceCode, kind, identifier],
+    15_000,
   );
   return JSON.parse(stdout);
 }
@@ -165,8 +173,7 @@ for (const [index, item] of cases.entries()) {
     });
     // The serial console of the emulated ESP32 is the container's stdout.
     const device = spawn(
-      'docker',
-      [
+      ...docker([
         'compose',
         'run',
         '--rm',
@@ -186,7 +193,7 @@ for (const [index, item] of cases.entries()) {
         '-e',
         'RESET_FLASH=1',
         'esp32-node',
-      ],
+      ]),
       { cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
     );
     let serialLog = '';
@@ -385,7 +392,7 @@ for (const [index, item] of cases.entries()) {
     } finally {
       const exited = once(device, 'exit');
       if (device.exitCode === null) {
-        await execute('docker', ['stop', container], {
+        await execute(...docker(['stop', container]), {
           windowsHide: true,
           timeout: 30_000,
         }).catch(() => device.kill());

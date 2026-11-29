@@ -3,10 +3,12 @@
 在仓库根目录配置 `.env` 中的 Text2SQL / 诊断模型、主 Embedding / Reranker API 和本地兜底服务。聊天主模型沿用前端“设置”保存的配置。真实 API 密钥只放在服务端配置中。
 
 ```powershell
-docker compose -f compose.yaml -f compose.retrieval-api-fallback.yaml up -d
+wsl docker compose -f compose.yaml -f compose.retrieval-api-fallback.yaml up -d
 python packages/backend/scripts/bootstrap_local_mcp.py
 npm run dev
 ```
+
+本机的 Docker Engine 运行在 WSL 发行版中，所以 PowerShell 中的 `docker` 命令前要加 `wsl`，见 [README](../README.md#windows-上的-docker-engine)。
 
 前端地址为 `http://127.0.0.1:3000`，通过 `/api/backend` 代理访问后端。确认前端 `packages/frontend/.env.local` 中的 `BACKEND_BASE_URL=http://127.0.0.1:8000`。
 
@@ -53,9 +55,29 @@ Remove-Item Env:E2E_IOT_ACTIONS_LIVE
 
 每项测试通过 `docker compose run esp32-node` 启动一台唯一命名的 QEMU ESP32，运行真实 xiaoyi-node 固件，并为它单独创建一个 Toxiproxy 代理。故障均为真实发生：`mqtt_timeout` 通过 Toxiproxy 双向黑洞让设备 Keep Alive 超时（`No PING_RESP`），设备断开后 Toxiproxy 同步关闭 Broker 一侧连接；传感器、内存泄漏和看门狗由固件 `inject_fault` 演练产生。随后通过真实页面发送请求，让 Agent 调用诊断与修复 MCP 工具。四种低风险动作直接执行；两个高风险动作先检查待审批时没有命令，再点击页面“批准执行”。随后确认设备回执、`device_acked` 和最终 `verify_status=succeeded`，并验证刷新后的工具输出与审批卡片恢复。
 
+测试用 `docker` 命令启动和停止设备。Windows 上 PATH 中没有 `docker.exe`（Docker Engine 装在 WSL 中）时，改用 `wsl --exec docker`：参数原样传入，仓库目录映射为 `/mnt/d/last-work`。设置 `E2E_DOCKER_WSL=1` 或 `0` 可以强制选择其中一种。
+
 `reconnect_wifi` 在 QEMU 中跳过：QEMU 没有 WiFi 射频，该动作在 Wokwi 中验证（见 [ESP32 设备仿真](../packages/esp32-node/README.md)）。
 
 测试使用真实 MQTT Broker 和服务的完整观察窗口，通过只读查询控制库核对结果；不伪造回执或验证状态，也不提前推进验证时间。测试结束停止自己启动的设备、删除其代理和 flash 镜像，保留联调对话、诊断和命令记录。截图、工具输出、命令证据和设备串口日志保存在 Playwright 输出目录中。
+
+## 2026-11-27 验证结果（迁移到 WSL 中的 Docker Engine）
+
+本机不能再使用 Docker Desktop，但可以使用 Docker Engine。为此新建了 WSL 2 发行版 Ubuntu 24.04（`D:\WSL\Ubuntu-24.04`，启用 systemd），安装 Docker Engine 29.10.1（containerd 镜像存储）、Compose v5.8.0 和 NVIDIA Container Toolkit 1.20.2。旧数据盘 `docker_data.vhdx` 以只读方式挂载，镜像和数据卷直接从中迁移，没有重建镜像，也没有重新导入知识库。迁移完成后卸载了 Docker Desktop。
+
+| 检查 | 结果 |
+| --- | --- |
+| 镜像 | 7 个镜像从旧盘的 containerd 导出后导入，镜像 ID 与迁移前一致 |
+| 数据卷 | 6 个命名卷用 rsync 复制，按校验和逐文件比对 0 差异；Qdrant 的稀疏文件复制后仍是稀疏文件 |
+| 服务就绪 | backend、iot-mcp、Qdrant、retrieval-models 均为 healthy，retrieval-models 在容器内使用 GPU（RTX 3060 Laptop）；在 Windows 上访问 8000、9000、6333、9010、8070、8474 端口均返回 HTTP 200 |
+| 发行版重启 | WSL 空闲时停止发行版，再次启动后 systemd 拉起 dockerd，16 个容器自动恢复；backend、iot-mcp、Qdrant、MQTT 和 retrieval-models 本次启动后的日志中没有错误 |
+| 按需启动 | `%USERPROFILE%\.wslconfig` 设置 `[general] instanceIdleTimeout=-1` 后，启动命令退出 75 秒后发行版仍在运行（原来约 10 秒就停止）；执行 `wsl --shutdown` 后全部停止，再运行 `wsl docker compose … ps`，18 秒内返回，16 个容器已自动启动 |
+| Compose 机群 9 台 | 随 dockerd 同时启动，全部连上 MQTT；没有看门狗复位、断电重启或 panic |
+| 业务数据 | 三个 SQLite 库都能以只读方式打开：对话 76、记忆 134、诊断记录 58、控制命令 42 |
+| 外部 API | 在 iot-mcp 容器内访问 DashScope（Embedding）和 DeepSeek（诊断模型）的接口地址，均有 HTTP 响应 |
+| 时钟 | WSL 与 Windows 时钟相差在 0.25 秒以内；Windows 对 `ntp.aliyun.com` 单次采样偏差 +0.24 秒，都小于平台的 5 秒容差 |
+
+六种修复动作的浏览器测试原来直接调用 Windows 上的 `docker`，现在 PATH 中没有 `docker.exe` 时改用 `wsl --exec docker`。已单独验证这种调用能原样传递多行代码、空格和 JSON 参数，仓库目录映射为 `/mnt/d/last-work`；类型检查、lint 和格式检查通过。这次没有重跑完整的浏览器测试，因为它会调用付费模型。
 
 ## 2026-11-26 验证结果（Docker Desktop 重装后）
 
