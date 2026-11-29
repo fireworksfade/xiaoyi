@@ -62,7 +62,9 @@ services:
         retrieval: ./packages/retrieval
       args:
         PYPI_INDEX: ${PYPI_INDEX:-https://pypi.org/simple}
-    command: sh -c "python -m scripts.migrate upgrade --service diagnosis && python -m scripts.migrate upgrade --service control && python -m iot_mcp.server"
+    # exec 让服务进程替换 sh 成为容器主进程，docker stop 发出的 SIGTERM 才能让它正常退出，
+    # 不必等 10 秒后被强制结束。
+    command: sh -c "python -m scripts.migrate upgrade --service diagnosis && python -m scripts.migrate upgrade --service control && exec python -m iot_mcp.server"
     ports:
       - "127.0.0.1:9000:9000"
     environment:
@@ -167,6 +169,10 @@ services:
         IDF_GITHUB_ASSETS: ${IDF_GITHUB_ASSETS:-dl.espressif.com/github_assets}
     image: xiaoyi-esp32-node:local
     command: ["ota-server"]
+    # ota-server 是 python3 -m http.server，没有处理 SIGTERM。它自己当容器主进程时会忽略
+    # docker stop 发出的 SIGTERM，10 秒后被强制结束；init 让 Docker 的 init 进程当主进程并
+    # 转发 SIGTERM，它立即退出（退出码 143）。
+    init: true
     ports:
       - "127.0.0.1:8070:8070"
     restart: unless-stopped
